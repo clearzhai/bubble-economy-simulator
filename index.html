@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>泡沫纪元 · 日本泡沫经济模拟器</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/overview.css">
+</head>
+<body>
+  <main id="app" class="app" aria-label="游戏主界面">
+    <p class="status">正在加载游戏……</p>
+  </main>
+  <noscript><p class="status">需要启用 JavaScript 才能运行游戏。</p></noscript>
+
+  <!-- 传统 script，按序加载；file:// 下禁止 ES module / CDN。 -->
+  <script src="lib/lightweight-charts.standalone.production.js"></script>
+  <script src="lib/panzoom.min.js"></script>
+  <script src="js/balance.js"></script>
+  <script src="js/assets.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/simulate.js"></script>
+  <script src="js/actions.js"></script>
+  <!-- Read-only fixed market data projection (depends on balance.js only). -->
+  <script src="js/marketFixedData.js"></script>
+  <script src="js/marketData.js"></script>
+  <script src="js/overview.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
