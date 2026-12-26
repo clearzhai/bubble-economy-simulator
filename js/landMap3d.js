@@ -195,6 +195,233 @@
     return geom;
   }
 
+  // ---- Spatial grid chunking for the instanced background buildings ----
+  // The 2.39M instances are bucketed into CHUNK_GRID x CHUNK_GRID world tiles and, inside each
+  // tile, into a few triangle-count classes. Every (tile, class) pair is ONE instanced draw call
+  // whose vertex shader pulls the archetype geometry from a float texture (gl_VertexID) and
+  // decodes position/yaw/scale/tint from the original 9-byte quantized stream. Each chunk has a
+  // tight bounding sphere so three.js frustum culling skips every tile outside the camera view.
+  var CHUNK_GRID = 16;
+  var ARCH_TEX_W = 1024;
+
+  var CHUNK_VERTEX_SHADER =
+    'uniform highp sampler2D uArch;\n' +
+    'uniform int uTexW;\n' +
+    'uniform vec4 uQ;\n' +
+    'uniform vec3 uSMin;\n' +
+    'uniform vec3 uSLog;\n' +
+    'uniform vec3 uTints[8];\n' +
+    'uniform float uYawStep;\n' +
+    'attribute vec2 aXZ;\n' +
+    'attribute vec2 aInfo;\n' +
+    'attribute vec4 aScale;\n' +
+    'varying vec3 vColor;\n' +
+    'void main(){\n' +
+    '  if (float(gl_VertexID) >= aScale.w) { vColor = vec3(0.0); gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }\n' +
+    '  int vi = int(aInfo.y + 0.5) + gl_VertexID;\n' +
+    '  vec4 a = texelFetch(uArch, ivec2(vi - (vi / uTexW) * uTexW, vi / uTexW), 0);\n' +
+    '  vec3 s = uSMin * exp(uSLog * (aScale.xyz / 255.0));\n' +
+    '  float yawIdx = floor(aInfo.x / 8.0);\n' +
+    '  int tintIdx = int(aInfo.x - yawIdx * 8.0 + 0.5);\n' +
+    '  float yaw = yawIdx * uYawStep;\n' +
+    '  float c = cos(yaw); float sn = sin(yaw);\n' +
+    // aScale = (sx, sz, sy, vertexCount) -> s = (sx, sz, sy)
+    '  float lx = a.x * s.x; float lz = a.z * s.y;\n' +
+    '  vec3 wp = vec3(c * lx + sn * lz + uQ.x + aXZ.x * uQ.y, a.y * s.z, -sn * lx + c * lz + uQ.z + aXZ.y * uQ.w);\n' +
+    '  float p = a.w;\n' +
+    '  float r = floor(p / 65536.0);\n' +
+    '  float g = floor((p - r * 65536.0) / 256.0);\n' +
+    '  float b = p - r * 65536.0 - g * 256.0;\n' +
+    '  vColor = (vec3(r, g, b) / 255.0) * uTints[tintIdx];\n' +
+    '  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);\n' +
+    '}';
+
+  var CHUNK_FRAGMENT_SHADER =
+    'varying vec3 vColor;\n' +
+    'void main(){\n' +
+    '  gl_FragColor = vec4(vColor, 1.0);\n' +
+    '  #include <colorspace_fragment>\n' +
+    '}';
+
+  function buildInstancedChunks(THREE, scene, meta, archBuf, instBuf) {
+    var q = meta.quantization;
+    var archs = meta.archetypes;
+    var archCounts = meta.archetypeCounts;
+    var totalV = q.totalArchVerts;
+    var archPos = new Float32Array(archBuf, 0, totalV * 3);
+    var archCol = new Uint8Array(archBuf, totalV * 12, totalV * 3);
+    if (totalV > 65535) throw new Error('建筑原型顶点总数超出 u16 索引范围：' + totalV);
+
+    // Archetype vertex texture: xyz = unit-space position, w = packed 24-bit RGB (exact in float32)
+    var texH = Math.max(1, Math.ceil(totalV / ARCH_TEX_W));
+    var texData = new Float32Array(ARCH_TEX_W * texH * 4);
+    for (var v = 0; v < totalV; v++) {
+      texData[v * 4] = archPos[v * 3];
+      texData[v * 4 + 1] = archPos[v * 3 + 1];
+      texData[v * 4 + 2] = archPos[v * 3 + 2];
+      texData[v * 4 + 3] = archCol[v * 3] * 65536 + archCol[v * 3 + 1] * 256 + archCol[v * 3 + 2];
+    }
+    var archTex = new THREE.DataTexture(texData, ARCH_TEX_W, texH, THREE.RGBAFormat, THREE.FloatType);
+    archTex.minFilter = THREE.NearestFilter;
+    archTex.magFilter = THREE.NearestFilter;
+    archTex.generateMipmaps = false;
+    archTex.needsUpdate = true;
+
+    // Per-archetype local extents (for conservative chunk bounds) and triangle class
+    var nA = archs.length;
+    var archR = new Float32Array(nA), archMaxY = new Float32Array(nA), archMinY = new Float32Array(nA);
+    var archCls = new Uint8Array(nA);
+    var CLASS_LIMITS = [16, 24, Infinity];
+    var NCLS = CLASS_LIMITS.length;
+    var classMaxTris = [0, 0, 0];
+    for (var ai = 0; ai < nA; ai++) {
+      var A = archs[ai];
+      if (A.vertexCount > 255 || A.vertexStart > 65535) throw new Error('建筑原型超出量化范围：' + A.id);
+      var r2 = 0, ymax = -Infinity, ymin = Infinity;
+      for (var vv = A.vertexStart; vv < A.vertexStart + A.vertexCount; vv++) {
+        var px = archPos[vv * 3], py = archPos[vv * 3 + 1], pz = archPos[vv * 3 + 2];
+        if (px * px + pz * pz > r2) r2 = px * px + pz * pz;
+        if (py > ymax) ymax = py;
+        if (py < ymin) ymin = py;
+      }
+      archR[ai] = Math.sqrt(r2);
+      archMaxY[ai] = ymax;
+      archMinY[ai] = Math.min(0, ymin);
+      var tris = A.vertexCount / 3;
+      var cls = 0;
+      while (tris > CLASS_LIMITS[cls]) cls++;
+      archCls[ai] = cls;
+      if (archCounts[ai] && tris > classMaxTris[cls]) classMaxTris[cls] = tris;
+    }
+
+    var count = meta.counts.instances;
+    var qx = new Uint16Array(instBuf, 0, count);
+    var qz = new Uint16Array(instBuf, count * 2, count);
+    var qYawTint = new Uint16Array(instBuf, count * 4, count);
+    var qsx = new Uint8Array(instBuf, count * 6, count);
+    var qsz = new Uint8Array(instBuf, count * 7, count);
+    var qsy = new Uint8Array(instBuf, count * 8, count);
+
+    // Pass 1: chunk key per instance + counts
+    var G = CHUNK_GRID;
+    var nGroups = G * G * NCLS;
+    var keys = new Uint16Array(count);
+    var groupCount = new Uint32Array(nGroups);
+    var archOf = new Uint8Array(count);
+    var off = 0;
+    for (var t = 0; t < nA; t++) {
+      var c = archCounts[t];
+      var clsT = archCls[t];
+      for (var j = 0; j < c; j++) {
+        var idx = off + j;
+        var tx = (qx[idx] * G) >> 16;
+        var tz = (qz[idx] * G) >> 16;
+        var key = (tz * G + tx) * NCLS + clsT;
+        keys[idx] = key;
+        archOf[idx] = t;
+        groupCount[key]++;
+      }
+      off += c;
+    }
+    if (off !== count) throw new Error('建筑实例计数与原型分布不一致');
+
+    var groupStart = new Uint32Array(nGroups + 1);
+    for (var gk = 0; gk < nGroups; gk++) groupStart[gk + 1] = groupStart[gk] + groupCount[gk];
+    var cursor = groupStart.slice(0, nGroups);
+
+    // Pass 2: scatter compact per-chunk attribute streams + conservative bounds
+    var sxLut = new Float32Array(256), szLut = new Float32Array(256), syLut = new Float32Array(256);
+    var rSx = q.maxSx / q.minSx, rSz = q.maxSz / q.minSz, rSy = q.maxSy / q.minSy;
+    for (var li = 0; li < 256; li++) {
+      var f = li / 255;
+      sxLut[li] = q.minSx * Math.pow(rSx, f);
+      szLut[li] = q.minSz * Math.pow(rSz, f);
+      syLut[li] = q.minSy * Math.pow(rSy, f);
+    }
+    var spanX = (q.maxX - q.minX) / 65535, spanZ = (q.maxZ - q.minZ) / 65535;
+    var xzAll = new Uint16Array(count * 2);
+    var infoAll = new Uint16Array(count * 2);
+    var scaleAll = new Uint8Array(count * 4);
+    var bMinX = new Float32Array(nGroups).fill(Infinity), bMaxX = new Float32Array(nGroups).fill(-Infinity);
+    var bMinZ = new Float32Array(nGroups).fill(Infinity), bMaxZ = new Float32Array(nGroups).fill(-Infinity);
+    var bMinY = new Float32Array(nGroups), bMaxY = new Float32Array(nGroups);
+    for (var i = 0; i < count; i++) {
+      var k = keys[i];
+      var dst = cursor[k]++;
+      var at = archOf[i];
+      var A2 = archs[at];
+      xzAll[dst * 2] = qx[i];
+      xzAll[dst * 2 + 1] = qz[i];
+      infoAll[dst * 2] = qYawTint[i];
+      infoAll[dst * 2 + 1] = A2.vertexStart;
+      scaleAll[dst * 4] = qsx[i];
+      scaleAll[dst * 4 + 1] = qsz[i];
+      scaleAll[dst * 4 + 2] = qsy[i];
+      scaleAll[dst * 4 + 3] = A2.vertexCount;
+      var cx = q.minX + qx[i] * spanX, cz = q.minZ + qz[i] * spanZ;
+      var sx = sxLut[qsx[i]], sz = szLut[qsz[i]], sy = syLut[qsy[i]];
+      var rad = archR[at] * (sx > sz ? sx : sz);
+      if (cx - rad < bMinX[k]) bMinX[k] = cx - rad;
+      if (cx + rad > bMaxX[k]) bMaxX[k] = cx + rad;
+      if (cz - rad < bMinZ[k]) bMinZ[k] = cz - rad;
+      if (cz + rad > bMaxZ[k]) bMaxZ[k] = cz + rad;
+      var yTop = archMaxY[at] * sy, yBot = archMinY[at] * sy;
+      if (yTop > bMaxY[k]) bMaxY[k] = yTop;
+      if (yBot < bMinY[k]) bMinY[k] = yBot;
+    }
+    keys = null; archOf = null;
+
+    var material = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: {
+        uArch: { value: archTex },
+        uTexW: { value: ARCH_TEX_W },
+        uQ: { value: new THREE.Vector4(q.minX, spanX, q.minZ, spanZ) },
+        uSMin: { value: new THREE.Vector3(q.minSx, q.minSz, q.minSy) },
+        uSLog: { value: new THREE.Vector3(Math.log(rSx), Math.log(rSz), Math.log(rSy)) },
+        uTints: { value: q.tints.map(function (tc) { return new THREE.Vector3(tc[0] / 255, tc[1] / 255, tc[2] / 255); }) },
+        uYawStep: { value: (Math.PI * 2) / 8192 }
+      },
+      vertexShader: CHUNK_VERTEX_SHADER,
+      fragmentShader: CHUNK_FRAGMENT_SHADER
+    });
+
+    // One shared dummy position stream per class: its length (= padded vertex count) drives the draw
+    var basePos = [];
+    for (var bc = 0; bc < NCLS; bc++) {
+      basePos.push(classMaxTris[bc] > 0
+        ? new THREE.BufferAttribute(new Float32Array(classMaxTris[bc] * 9), 3)
+        : null);
+    }
+
+    var chunks = [];
+    for (var g2 = 0; g2 < nGroups; g2++) {
+      var n = groupCount[g2];
+      if (!n) continue;
+      var clsG = g2 % NCLS;
+      var s0 = groupStart[g2];
+      var geom = new THREE.InstancedBufferGeometry();
+      geom.setAttribute('position', basePos[clsG]);
+      geom.setAttribute('aXZ', new THREE.InstancedBufferAttribute(xzAll.subarray(s0 * 2, (s0 + n) * 2), 2));
+      geom.setAttribute('aInfo', new THREE.InstancedBufferAttribute(infoAll.subarray(s0 * 2, (s0 + n) * 2), 2));
+      geom.setAttribute('aScale', new THREE.InstancedBufferAttribute(scaleAll.subarray(s0 * 4, (s0 + n) * 4), 4));
+      geom.instanceCount = n;
+      geom.boundingBox = new THREE.Box3(
+        new THREE.Vector3(bMinX[g2], bMinY[g2], bMinZ[g2]),
+        new THREE.Vector3(bMaxX[g2], bMaxY[g2], bMaxZ[g2])
+      );
+      geom.boundingSphere = geom.boundingBox.getBoundingSphere(new THREE.Sphere());
+      var mesh = new THREE.Mesh(geom, material);
+      mesh.frustumCulled = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.userData = { chunkKey: g2, instances: n };
+      scene.add(mesh);
+      chunks.push(mesh);
+    }
+
+    return { grid: G, classes: NCLS, chunks: chunks.length, instances: count, classMaxTris: classMaxTris.slice() };
+  }
+
   function formatWan(yen) {
     var wan = Math.round(yen / 10000);
     if (wan >= 10000) {
@@ -336,6 +563,8 @@
 
       if (moved || state.needsRender || state.interacting) {
         state.renderer.render(state.scene, state.camera);
+        var ri = state.renderer.info.render;
+        state.lastFrameInfo = { calls: ri.calls, triangles: ri.triangles };
         updatePinsProjection();
         state.needsRender = false;
         state.idleFrames = 0;
@@ -591,69 +820,9 @@
         pinEls[p.id] = pin;
       }
 
-      // 4. 2.41M instanced background buildings across 200 shared archetypes
-      var q = meta.quantization;
-      var archPosBytes = q.totalArchVerts * 3 * 4;
-      var archPos = new Float32Array(archBuf, 0, q.totalArchVerts * 3);
-      var archCol = new Uint8Array(archBuf, archPosBytes, q.totalArchVerts * 3);
-      var count = meta.counts.instances;
-      var qx = new Uint16Array(instBuf, 0, count);
-      var qz = new Uint16Array(instBuf, count * 2, count);
-      var qYawTint = new Uint16Array(instBuf, count * 4, count);
-      var qsx = new Uint8Array(instBuf, count * 6, count);
-      var qsz = new Uint8Array(instBuf, count * 7, count);
-      var qsy = new Uint8Array(instBuf, count * 8, count);
-
-      var sxLut = new Float32Array(256), szLut = new Float32Array(256), syLut = new Float32Array(256);
-      var rSx = q.maxSx / q.minSx, rSz = q.maxSz / q.minSz, rSy = q.maxSy / q.minSy;
-      for (var li = 0; li < 256; li++) {
-        var f = li / 255;
-        sxLut[li] = q.minSx * Math.pow(rSx, f);
-        szLut[li] = q.minSz * Math.pow(rSz, f);
-        syLut[li] = q.minSy * Math.pow(rSy, f);
-      }
-      var spanX = (q.maxX - q.minX) / 65535, spanZ = (q.maxZ - q.minZ) / 65535;
-      var minX = q.minX, minZ = q.minZ;
-      var yawStep = (Math.PI * 2) / 8192;
-      var tintColors = q.tints.map(function (t) { return new THREE.Color(t[0] / 255, t[1] / 255, t[2] / 255); });
-      var instMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
-
-      var offset = 0;
-      for (var t = 0; t < meta.archetypes.length; t++) {
-        var a = meta.archetypes[t];
-        var c = meta.archetypeCounts[t];
-        if (!c) continue;
-        var aGeom = new THREE.BufferGeometry();
-        aGeom.setAttribute('position', new THREE.BufferAttribute(archPos.slice(a.vertexStart * 3, (a.vertexStart + a.vertexCount) * 3), 3));
-        aGeom.setAttribute('color', new THREE.BufferAttribute(archCol.slice(a.vertexStart * 3, (a.vertexStart + a.vertexCount) * 3), 3, true));
-        var iMesh = new THREE.InstancedMesh(aGeom, instMat, c);
-        iMesh.frustumCulled = false;
-        iMesh.count = c;
-        var matArr = iMesh.instanceMatrix.array;
-        var colArr = new Float32Array(c * 3);
-        for (var j = 0; j < c; j++) {
-          var idx = offset + j;
-          var cx = minX + qx[idx] * spanX;
-          var cz = minZ + qz[idx] * spanZ;
-          var yt = qYawTint[idx];
-          var yaw = (yt >> 3) * yawStep;
-          var tint = tintColors[yt & 7];
-          var sx = sxLut[qsx[idx]], sz = szLut[qsz[idx]], sy = syLut[qsy[idx]];
-          var cos = Math.cos(yaw), sin = Math.sin(yaw);
-          var m = j * 16;
-          matArr[m] = cos * sx; matArr[m + 1] = 0; matArr[m + 2] = -sin * sx; matArr[m + 3] = 0;
-          matArr[m + 4] = 0; matArr[m + 5] = sy; matArr[m + 6] = 0; matArr[m + 7] = 0;
-          matArr[m + 8] = sin * sz; matArr[m + 9] = 0; matArr[m + 10] = cos * sz; matArr[m + 11] = 0;
-          matArr[m + 12] = cx; matArr[m + 13] = 0; matArr[m + 14] = cz; matArr[m + 15] = 1;
-          var co = j * 3;
-          colArr[co] = tint.r; colArr[co + 1] = tint.g; colArr[co + 2] = tint.b;
-        }
-        iMesh.instanceColor = new THREE.InstancedBufferAttribute(colArr, 3);
-        iMesh.instanceMatrix.needsUpdate = true;
-        iMesh.instanceColor.needsUpdate = true;
-        scene.add(iMesh);
-        offset += c;
-      }
+      // 4. 2.39M instanced background buildings: spatial grid chunks (frustum-culled per chunk)
+      //    with GPU-side decoding of the quantized per-instance stream.
+      state.chunkStats = buildInstancedChunks(THREE, scene, meta, archBuf, instBuf);
 
       state.parcelMeshes = parcelMeshes;
       state.parcelMeshList = parcelMeshList;
@@ -754,6 +923,13 @@
       }
     },
     focusParcel: focusParcel,
-    flyPreset: flyPreset
+    flyPreset: flyPreset,
+    // Debug-only read-out: chunk layout + draw calls / triangles of the last rendered frame
+    getStats: function () {
+      return {
+        chunk: state.chunkStats || null,
+        lastFrame: state.lastFrameInfo || null
+      };
+    }
   };
 })(window.Game = window.Game || {});
