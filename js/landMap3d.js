@@ -70,14 +70,15 @@
     'L-028': 1, 'L-029': 1, 'L-040': 1, 'L-049': 1, 'L-055': 1, 'L-060': 1
   };
 
-  // Directional 4-tone palettes (roof, wallL, wallM, wallR) for parcel states
+  // Directional 4-tone palettes (roof, wallL, wallM, wallR) for parcel states.
+  // Roofs match the CSS legend/pin state colors; keep both sides in sync.
   var PARCEL_PALETTES = {
-    default:  ['#e7c377', '#c9a35d', '#b58e4e', '#8f6c38'],
-    hover:    ['#ffd985', '#e3b968', '#cca254', '#a67f3d'],
-    selected: ['#ffea9c', '#f5cb6e', '#deb255', '#b88e3e'],
-    owned:    ['#4ee3a6', '#33bd85', '#279e6e', '#1c7853'],
-    ownedHov: ['#6bf0b8', '#42d197', '#30b07d', '#228a60'],
-    ownedSel: ['#8affcc', '#57e3aa', '#3dc48e', '#2b9c6f']
+    default:  ['#e2a93b', '#c59333', '#ac802d', '#8a6724'],
+    hover:    ['#f2bc4e', '#d3a444', '#b88f3b', '#947330'],
+    selected: ['#ffdf6b', '#dec25d', '#c2a951', '#9c8841'],
+    owned:    ['#2ebd85', '#28a474', '#239065', '#1c7351'],
+    ownedHov: ['#3bd39a', '#33b886', '#2da075', '#24815e'],
+    ownedSel: ['#55e6b0', '#4ac899', '#41af86', '#348c6b']
   };
 
   var loadedScripts = {};
@@ -138,6 +139,7 @@
         '  if (!gl_FrontFacing) n = -n;\n' +
         '  vec3 col = abs(n.y) > 0.5 ? uRoof : (n.x < -0.25 ? uWallL : (n.x > 0.25 ? uWallR : uWallM));\n' +
         '  gl_FragColor = vec4(col, 1.0);\n' +
+        '  #include <colorspace_fragment>\n' +
         '}'
     });
   }
@@ -734,7 +736,7 @@
       var apronH = (meta.world && meta.world.heightM) ? meta.world.heightM : 35000;
       var apron = new THREE.Mesh(
         new THREE.PlaneGeometry(apronW, apronH),
-        new THREE.MeshBasicMaterial({ color: 0x0f151e, depthWrite: false })
+        new THREE.MeshBasicMaterial({ color: 0x111922, depthWrite: false })
       );
       apron.rotation.x = -Math.PI / 2;
       apron.position.set(
@@ -777,7 +779,7 @@
       }
 
       // 2. Skyline & exact fallback (2D footprint real-time extrusion + dFdx/dFdy facet shader)
-      var greyFacetMat = makeFacetMaterial(THREE, ['#c9d0d8', '#95a0ad', '#788592', '#5f6a76']);
+      var greyFacetMat = makeFacetMaterial(THREE, ['#96a4b2', '#7a8896', '#6b7885', '#596571']);
       var skyMesh = new THREE.Mesh(extrudeFootprintRange(THREE, skyFpBuf, 0, skyFpBuf.byteLength, meta.counts.skylineTriangles), greyFacetMat);
       skyMesh.frustumCulled = false;
       scene.add(skyMesh);
