@@ -4611,13 +4611,13 @@ body.is-land-view {
 }
 
 .map-pin-callout.is-selected {
-  border-color: #ffe066;
+  border-color: #ffdf6b;
   background: rgba(38, 32, 16, 0.96);
   box-shadow: 0 0 14px rgba(240, 185, 11, 0.45);
 }
 
 .map-pin-callout.is-selected::after {
-  border-top-color: #ffe066;
+  border-top-color: #ffdf6b;
 }
 
 .map-pin-dot {
