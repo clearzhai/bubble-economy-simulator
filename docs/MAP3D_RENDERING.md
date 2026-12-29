@@ -1,7 +1,23 @@
+---
+title: 3D 地产地图：当前状态与重烘焙指南
+doc_type: guide
+status: current
+scope: 3D 地产地图的已完成修复、烘焙配色、重烘焙与验收流程
+audience: [维护者, 前端 / 地图资产维护者]
+updated: 2026-12-29
+---
+
 # 3D 地产地图：当前状态与重烘焙指南
 
-> 范围：`js/landMap3d.js`、`scripts/build-land-map-3d.mjs`、`img/map3d/*`、`css/overview.css`、`src/engine/multi/data/realJapan60Land.ts`。
-> 2026-12-27：已按第 2 节目标值更新 `scripts/build-land-map-3d.mjs`，并用本机 `res/` 原始数据完成重烘焙。`res/` 仍只在本机保留、被 `.gitignore` 忽略；干净 clone 需要先恢复原始数据才能重跑。
+## 定位与范围
+
+本文记录 3D 地产地图的**已完成**修复与重烘焙流程，不涉及尚未实现的玩法；后续改配色或重建地图资产时按本指南执行。范围：`js/landMap3d.js`、`scripts/build-land-map-3d.mjs`、`img/map3d/*`、`css/overview.css`、`src/engine/multi/data/realJapan60Land.ts`。
+
+## 状态摘要
+
+- **已实现（现行）**：3D 地产地图已接入地产页；配色修复、烘焙与验证记录见下文。它取代旧台账的 PNG 底图计划（不再沿用）。
+- 2026-12-27：已按第 2 节目标值更新 `scripts/build-land-map-3d.mjs`，并用本机 `res/` 原始数据完成重烘焙。`res/` 仍只在本机保留、被 `.gitignore` 忽略；干净 clone 需要先恢复原始数据才能重跑。
+- 本指南不改变游戏规则：地图使用现代底图，地块价是游戏平衡值；不逐块硬改 1985 年真实地价（见 `FUTURE_COMPANY.md` §8 与 `README.md` §4.5）。
 
 ## 1. 已完成（无需重烘焙）
 
@@ -169,3 +185,20 @@ chore(map): 调整地图烘焙配色并重新烘焙资产
 - `v10-vector.js` 的 33 个分组颜色更新了 25 个、保持 8 个（铁路与中性硬地）。分组会因颜色名排序变化而重排；按 `renderOrder` + 目标颜色 1:1 配对后，每组顶点与索引的字节完全相同，总三角形数仍为 1,225,797。原始缓冲区多出的 4 个字节只是对齐零填充。
 - `node --check scripts/build-land-map-3d.mjs` 通过。无头 Chrome 实际打开地产页：`window.__LAND_MAP_3D_READY__ === true`，无 `window.__LAND_MAP_3D_ERROR__`；`Game.landMap3d.getStats().chunk` 为 16×16 网格、3 个三角形档位、710 个分块、2,385,914 个实例。
 - 已查看丸之内·银座、东京湾、全图三个机位的实际 WebGL 截图：海面为更深的蓝绿色，植被与道路更亮且层次可辨，低层屋顶为中性灰而非近白，可购买地块的橙/黄色与橘色铁路仍清晰。本次为检查时截图验收，不是完整视觉回归或人工逐机位审美确认。
+
+## 未决事项与已知边界
+
+- 2026-12-27 的验收是三个机位截图检查，不是完整视觉回归或人工逐机位审美确认（第 3 节已记录）；后续配色调整仍需按第 2.2 节的脚本位置修改并重烘焙。
+- 重烘焙依赖本地被忽略的 `res/` 原始数据；全新 clone 需先补齐原始数据（第 2.1 节），且 `res/` 不提交。
+- 仅改颜色时不需要 `npm run map:three-bundle` 或 `npm run build:runtime`；生成文件 `img/map3d/*.js` 不得手改。
+- 地图使用现代底图，地块价是游戏平衡值；逐块 1985 年真实地价与旧 PNG 底图计划均不沿用（见 [`README.md`](README.md) §4.5、[`FUTURE_COMPANY.md`](FUTURE_COMPANY.md) §8）。本指南只覆盖地图资产与运维，不涉及新玩法或引擎规则。
+
+## 关联文档与变更记录
+
+- 中央索引与状态分类：[`README.md`](README.md)；现行设计与业务规则（地产页）：[`DESIGN.md`](DESIGN.md)；引擎与迁移台账：[`ENGINE.md`](ENGINE.md)；未来方向（地图与地价，未实现）：[`FUTURE_COMPANY.md`](FUTURE_COMPANY.md)。
+- 仓库入口：[`../README.md`](../README.md)。
+
+变更记录：
+
+- 2026-12-27：修复色彩空间（`colorspace_fragment`）与运行时颜色、烘焙配色；完成重烘焙与验证记录（第 1–3 节）。
+- 2026-12-29：文档格式整理，补 YAML front matter、定位与范围、状态摘要、未决事项与关联记录；第 1–3 节技术内容与配色值不变，本次未改脚本或生成资产。

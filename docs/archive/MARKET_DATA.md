@@ -1,11 +1,34 @@
-# 固定行情数据层（含固定开局预热月）
+---
+title: 固定行情数据层（旧原型归档参考，含固定开局预热月）
+doc_type: reference
+status: archived
+scope: 已退役的旧原型固定行情数据层（固定母表 + 前瞻投影、预热月）的文件、算法、周期、API、边界与当时验证记录
+audience: [维护者, 旧归档测试维护者]
+updated: 2026-12-29
+---
 
-本层是引擎月度账本的**只读投影**：固定母表 + 真实月线锚点，确定性生成 `分时 / 1秒 / 15分钟 / 1小时 / 4小时 / 1天 / 1周`。
-核心价格模型、`state`、存档、月度随机结算逻辑均未改动；本层只读、不写 `state.history`、不消耗 RNG、不碰 DOM/网络/系统时钟。
+# 固定行情数据层（旧原型归档参考，含固定开局预热月）
+
+## 定位与范围
+
+本文是**已实现、仅旧原型归档 / 旧测试路径**的固定行情数据层参考。当前默认入口由多资产核驱动，不再加载 `js/marketFixedData.js`、`js/marketData.js`；本层**不计划迁入新引擎**，仅作旧归档参考与回归测试说明。新引擎的行情展示口径看 `js/overviewMultiSource.js` 等实现。
+
+这是旧原型引擎月度账本的**只读投影**：固定母表 + 真实月线锚点，确定性生成 `分时 / 1秒 / 15分钟 / 1小时 / 4小时 / 1天 / 1周`。核心价格模型、`state`、存档、月度随机结算逻辑均未改动；本层只读、不写 `state.history`、不消耗 RNG、不碰 DOM/网络/系统时钟。
+
+- 归档位置：本文原为 `docs/MARKET_DATA.md`（旧名，已移入 `docs/archive/`，不是断链）。
+- 阅读边界：以下正文是旧原型时期加入该行情层时的记录。文中“`index.html` 按序引入两个脚本”“当前总览已按此实现”“旧测试加载器补了两行”等，均指**旧原型入口与旧总览**，不是当前默认入口；当前默认入口与行情展示见 [`../ENGINE.md`](../ENGINE.md)、[`../DESIGN.md`](../DESIGN.md)。
+- 不计划项：把旧原型固定行情层迁入新引擎属于“不计划实现 / 不再沿用”；详见 [`../README.md`](../README.md) 状态总表。
+
+## 状态摘要
+
+- **已实现（仅旧原型归档 / 旧测试参考）**：`js/marketFixedData.js`、`js/marketData.js`、`tests/marketData.test.js`（18 个测试）仍可供旧归档与 `npm run test:legacy` 回归使用。
+- **不在默认入口**：`index.html` 不再加载旧原型引擎脚本与这两个行情脚本；默认入口由 `src/engine/multi` → `window.EngineMulti` 驱动。
+- **不再沿用**：不把旧固定行情层接入新引擎、不把展示投影用于成交/估值/收益计算、不把预热月当已结算历史。
+- 本文 API、周期、真实示例、验证数字均为旧原型时期的冻结记录；若与当前实现冲突，以当前默认入口代码、[`../DESIGN.md`](../DESIGN.md) 与 [`../ENGINE.md`](../ENGINE.md) 为准。
 
 用户反馈“开局不能什么都没有”后新增：**固定开局预热月 `1984-12`**（`monthIndex = -1`）。它是一段手写的固定趋势，终点是各资产 t = 0 的官方开盘价；t = 0 时 7 个周期全部可读，第一次结算后真实月线排在预热月之后连续展开。
 
-## 文件与加载顺序
+## 旧原型文件与加载顺序（历史）
 
 | 文件 | 作用 |
 | --- | --- |
@@ -295,7 +318,7 @@ t = 6 示例（`getStats(state6,'S-001','1d')`，含预热 + 6 个已结算月�
 
 **不要**把本层数据用于行动成交、账户估值、收益计算——官方价仍以 `state` 为准。
 
-## 给 UI 的接入（当前总览已按此实现）
+## 旧总览 UI 的接入（旧原型时期记录）
 
 1. 直接 `const M = Game.marketData;`。周期栏用 `M.PERIODS`，切换后统一 `M.getSeries(state, key, periodId)`；`series.kind === 'intraday'` 用 `points` 画 price + avgPrice + volume，其余用 `bars` 画 K 线 + volume。检查 `series.available === false` 再按 `reason` 显示空态（有效 state 不应出现空态）。`includesPrologue` / `settledMonths` 可用于标注。
 2. **总览折线**（`overview.js`）读取 `M.getMonthly(state, assetKey)`：
@@ -324,10 +347,21 @@ t = 6 示例（`getStats(state6,'S-001','1d')`，含预热 + 6 个已结算月�
 - **盘口/逐笔**：只有占位接口，明确 `available:false, reason:'not-implemented'`，没有编造数据。
 - **缓存**：模块内最多 128 条内部结果（按资产+周期+完整月线锚点签名含预热月），只用于避免重复计算；对外全部拷贝。没有写入 `state`/存档。
 
-## 验证记录（本轮）
+## 验证记录（旧原型时期，历史）
 
 - `node --check js/marketFixedData.js`、`node --check js/marketData.js`、`node --check js/overview.js`、`node --check js/render.js`：通过。
 - `node --test tests/*.test.js`：**87/87 通过**（旧 68 个语义已更新 + `marketData` 18 个；其中 `overview.test.js` 新增 1 个“t=0 全 22 资产均有 2 点预热趋势”测试，`marketData.test.js` 由 17 增至 18 个并重写 t=0 覆盖）。约 15 s。
 - 关键新覆盖：t=0 全 22 资产 × 7 周期非空且合法、预热月 close = 官方开盘价、20 根预热日/4 根周线/640 根 15m/160 根 1h/40 根 4h/480 分时/300 秒；`getStats`/`getIndicators` t=0 可用；`getMonthly`/`getPrologue`；t=1 预热 20 日与 t=0 字节一致、预热末 close = 首根正式月 open、正式月仍精确聚合回 `stockCandles`、真实月线未被替换；t=0 改 `rngState/rngSeed` 结果不变；`state` 与 `state.history` 未被修改；总览初始有图、初始“本月”非空且股票有涨有跌、结算后真实月线保留、地块投影非空。
 - **Chrome 159 headless + DevTools Protocol，`file:///D:/project/html/game/index.html`，视口 1440×1000**（CUA 的应用授权在委派任务中不可用，故使用独立临时 profile 的 headless Chrome 自动化）：真实 DOM 点击 `settleTurn` 结算 1 个月，页面状态 `t:0→1`、`history:0→1`；默认图 2 点（9823→10000，+1.80%）→ 3 点（9823→10000→10033）；`chartInfo.created` 全程 `1`（结算后 mounts/updates 增至 6），`hasInstance:true`；切换股票 `S-003`（t=0 146→150，+2.74%）、地价指数（9940→10000，+0.60%）、地块 `L-001`（891→900，+1.01%）均有图；t=1 后 `S-003`（146/150/151）、地价指数（9940/10000/10120）、`L-001`（891/900/911）继续延伸；资产页往返正常；页面 error 与 CDP exception/console/log/network 错误均为 0。
 - 临时截图（系统 temp）：`md_prologue_cdp_t0_default.png`、`md_prologue_cdp_t0_stock.png`、`md_prologue_cdp_t0_land_index.png`、`md_prologue_cdp_t0_parcel.png`、`md_prologue_cdp_t1_default.png`、`md_prologue_cdp_t1_stock.png`、`md_prologue_cdp_t1_parcel.png`；报告 `md_prologue_cdp_report.json`。另有 headless 初始截图 `md_prologue_t0_1440x1000.png`。
+
+## 未决事项
+
+- 本文为归档参考，不改写旧规则，也不把旧层迁入新引擎；默认行情展示与后续展示层工作见 [`../DESIGN.md`](../DESIGN.md) 与 [`../ENGINE.md`](../ENGINE.md)。
+- 正文中的验证数字（例如旧原型时期 `87/87`）是当时记录，不是当前测试数；当前旧归档测试为 `npm run test:legacy` 的 93 项，默认入口测试见 [`../README.md`](../README.md)。
+- 预热月、旧 22 个资产 key、旧 API 与占位接口均属于旧原型历史；未来新引擎不沿用，也不为旧层新增玩法。
+
+## 关联文档与变更记录
+
+- 中央索引：[`../README.md`](../README.md)；现行设计：[`../DESIGN.md`](../DESIGN.md)；引擎与迁移台账：[`../ENGINE.md`](../ENGINE.md)；冻结的 Phase 1 参考：[`ENGINE_PHASE1.md`](ENGINE_PHASE1.md)；仓库入口：[`../../README.md`](../../README.md)。
+- 2026-12-29：文档整理，由旧路径 `docs/MARKET_DATA.md` 移入 `docs/archive/`，补 YAML front matter、定位与范围、状态摘要、未决事项和关联记录；旧原型算法与验证正文保留，标题和措辞标注为历史口径。

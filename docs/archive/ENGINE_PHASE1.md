@@ -1,23 +1,44 @@
-# Engine v2 — Phase 1
+---
+title: Engine v2 — Phase 1（冻结的单资产兼容核参考）
+doc_type: reference
+status: frozen
+scope: 已实现并冻结保留的 Phase 1 单资产核的运行命令、公式、参数、状态、API 与测试参考
+audience: [维护者, 兼容层与桥接维护者]
+updated: 2026-12-29
+---
 
-这是一套与旧原型（`js/`、`index.html`）并存的 TypeScript 新核心。Phase 1 只做月频单资产最小闭环；没有接 UI，没有接真实历史数据页面。旧原型和旧测试未改动。
+# Engine v2 — Phase 1（冻结的单资产兼容核参考）
 
-## 运行
+## 定位与范围
+
+本文是早期单资产公式 / 参数 / API 参考，**已实现并冻结保留（单资产 Phase 1 兼容核）**，不是未来设计的上限；Phase 1 不再增加新功能。文中“Phase 1 明确未做”的条目，一部分后来由多资产核实现，其余仍不在 Phase 1 范围或未做。
+
+这是一套与旧原型（`js/`、`index.html`）并存的 TypeScript 新核心。Phase 1 只做月频单资产最小闭环；开发 Phase 1 时没有接产品 UI，没有接真实历史数据页面，旧原型和旧测试未改动。之后只为它保留了冻结的 `?engine=v2` 总览预览与 `phase1.html` 独立联调台（见 `../ENGINE.md`），不加入新经营玩法。
+
+- 归档位置：本文原为 `docs/ENGINE_PHASE1.md`（旧名，已移入 `docs/archive/`，不是断链）；正文是冻结参考，不再改写规则。
+- 当前主线与默认入口由多资产核承担：先读 `../README.md`、`../DESIGN.md` 与 `../ENGINE.md`，不要把本文当作现行默认行为上限。
+
+## 状态摘要
+
+- **已实现（冻结兼容）**：Phase 1 单资产根引擎仍在 `src/engine` 根层，供已有单资产测试、独立联调台、`?engine=v2` / `phase1.html` 预览和桥接兼容使用。
+- **不继续扩展**：土地、多产品、续借、5 池多资产、真实日本 Scenario 等都在多资产核实现；给 Phase 1 加新玩法属于“不计划实现 / 不再沿用”。
+- 本文中的默认校准、测试数量与验证描述是 Phase 1 冻结前的记录；默认多资产规则、当前总测试数和后续变化见 `../ENGINE.md` 与 `../README.md`。
+
+## 运行与验证命令
 
 ```powershell
 npm install
 npm run typecheck
-npm test                    # Vitest，新引擎测试
-npm run test:legacy         # node --test tests/*.test.js，旧原型 87 个测试
-npm run demo:phase1         # 36 个月杠杆策略演示
-npm run demo:phase1 -- crash     # 四个月后参考价急跌，逐档强卖
+npm test                    # Vitest，新引擎与桥接测试
+npm run test:legacy         # node --test tests/*.test.js，旧原型归档测试（当前 93 项）
+npm run demo:phase1         # 36 个月杠杆策略演示npm run demo:phase1 -- crash     # 四个月后参考价急跌，逐档强卖
 npm run demo:phase1 -- baseline  # 玩家不下单，基准路径复现
 npm run demo:phase1 -- whale     # 集中买入后一次性砸出
 ```
 
 Node 只用于开发、类型检查、测试和运行测试驱动。引擎是纯 TypeScript，没有 Node 运行时依赖；以后可被静态浏览器包直接引用。
 
-## 范围
+## 功能范围
 
 - 一个股票资产（id `8058`），参考价是**固定的合成测试路径**，不是真实历史 8058 收盘价。
 - 现金、单一持仓的平均成本、一个股票抵押池、一个固定利率贷款产品。
@@ -25,7 +46,7 @@ Node 只用于开发、类型检查、测试和运行测试驱动。引擎是纯
 - 唯一下单时钟是月频决策期；月内可下多笔市价单，立即改变价格和抵押能力；月末一次自主策略重定价、计息、追保和强平。
 - 没有土地、多资产、汇率、债券、期权期货、做空玩家、UI、真实历史数据加载、自动滚续命令、DSCR、银行资金预算或监管模型。
 
-## 文件
+## 代码位置
 
 ```text
 src/engine/
@@ -310,3 +331,14 @@ validateState(state): void
 - 多币种、分红、拆股、公司行为、真实交易税费/日历。
 - 完整复式记账；当前是合同/现金/持仓登记项 + 事件流水 + 月报，靠不变量和场景测试保证一致性。
 - Web Worker/大数据性能优化；当前阶梯约数千档，Phase 1 量级下类型检查、测试和演示均在本机毫秒到数十毫秒级完成。
+
+## 未决事项
+
+- 本文为冻结参考，不列会改动 Phase 1 的待办：不向 Phase 1 添加土地、多产品、续借、新 UI 等新玩法。
+- 文中“Phase 1 明确未做”的条目中，部分后来已在多资产核实现（如土地、多产品、续借、真实日本 Scenario 等），以 [`../ENGINE.md`](../ENGINE.md) 的状态为准；其余仍不在 Phase 1 范围。
+- Phase 1 的版本、测试记录与参数保持冻结；若未来要移除或调整兼容入口，需先有明确用户决定并同步 [`../README.md`](../README.md)、[`../DESIGN.md`](../DESIGN.md)、[`../ENGINE.md`](../ENGINE.md)。
+
+## 关联文档与变更记录
+
+- 中央索引：[`../README.md`](../README.md)；现行设计：[`../DESIGN.md`](../DESIGN.md)；迁移台账与验证：[`../ENGINE.md`](../ENGINE.md)；仓库入口：[`../../README.md`](../../README.md)。
+- 2026-12-29：文档整理，由旧路径 `docs/ENGINE_PHASE1.md` 移入 `docs/archive/`，补 YAML front matter、定位与范围、状态摘要、未决事项和关联记录；规则与公式正文未改，仅同步运行命令注释与当前路径。

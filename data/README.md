@@ -1,6 +1,23 @@
+---
+title: 数据目录与统一口径
+doc_type: data
+status: current
+scope: 原始下载 res/ → data/curated/ 的规范化数据边界、格式口径、数据盘点、已知边界与重建检查
+audience: [数据维护者, 编码 agent, 维护者]
+updated: 2026-12-29
+---
+
 # 数据目录与统一口径
 
+## 定位与范围
+
 本目录管理从 `res/` 下载资料到引擎可用数据的转换边界。**先定数据口径，再把数据送进引擎**；不再让各页面/脚本各自解析供应商 CSV。
+
+## 状态摘要
+
+- **已实现（现行数据层）**：`data/curated/` 规范化股票、宏观、商品数据与 `data/manifest.json`、`scripts/curate-data.mjs` 已提交；仅凭仓库即可读取统一口径数据。原始 `res/` 只读、本地、被忽略。
+- **数据与机制分开**：规范化股票数据的复权 / 名义价口径未确认，不直接当作引擎历史名义价格，也不静默替换旧虚构 ID；真实日本 72 回合 Scenario 已作为冻结 Scenario 落地并默认启用（见 [`../docs/ENGINE.md`](../docs/ENGINE.md)）。
+- 当前数据盘点为 2026-12-24 扫描结果；重新生成后以 manifest 与实际输出为准。
 
 ## 目录边界
 
@@ -65,3 +82,17 @@ npm run data:curate
 ```
 
 只读 `res/`，重写 `data/curated/` 与 `data/manifest.json`。脚本对日期、OHLC 边界、重复日期/重复别名、列数、归档成员做校验；不修改、不删除任何原始文件。`data/curated/source_inventory.csv` 可查每个原始文件的去向。若把新文件放进 `data/inbox/`，先人工/脚本检查，再决定是否成为正式来源或仅留参考；inbox 内容不会自动进入 curated。
+
+## 未决事项与已知边界
+
+- 规范化股票数据的复权 / 名义价口径未确认；不直接当作引擎历史名义价格或替换旧虚构 ID，需另建 Scenario / 引用层。
+- 当前尚未做的清洗（见“游戏相关窗口与后续迁移”）：未处理节假日差异 / 停牌规则、未确认供应商复权方法、未做月 / 周聚合、未对宏观频率做对齐、未把商品单位统一换算成同一货币；应在具体引擎适配需求明确后另加派生层，不污染本层原始规范化数据。
+- 商品目录 `commodities/catalog.csv` 是带最新值 / 分位数的摘要快照，不得当 1985–1991 历史价格；历史使用 `prices_monthly.csv` 对应月份。
+- 原始 `res/` 不提交，干净 clone 无法直接重跑 `data:curate`，需先由维护者恢复原始资料；`data/inbox/` 不会自动消费。
+
+## 关联文档与变更记录
+
+- 中央索引：[`../docs/README.md`](../docs/README.md)；现行设计的数据口径：[`../docs/DESIGN.md`](../docs/DESIGN.md) §8；引擎与迁移台账：[`../docs/ENGINE.md`](../docs/ENGINE.md)；根入口：[`../README.md`](../README.md)。
+- 生成数据说明：[`curated/README.md`](curated/README.md)；收件箱说明：[`inbox/README.md`](inbox/README.md)；机器可读清单：[`manifest.json`](manifest.json)。
+- 2026-12-24：数据盘点扫描（本文“当前数据盘点”）。
+- 2026-12-29：文档格式整理，补 front matter、定位与范围、状态摘要、未决事项与关联记录；链接同步到合并后的 docs。数据与生成脚本未改。
